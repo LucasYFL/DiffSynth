@@ -91,12 +91,12 @@ class DiffusionTrainingModule(torch.nn.Module):
         return trainable_param_names
     
     
-    def add_lora_to_model(self, model, target_modules, lora_rank, lora_alpha=None, upcast_dtype=None):
+    def add_lora_to_model(self, model, target_modules, lora_rank, lora_alpha=None, lora_dropout=0.0, upcast_dtype=None):
         if lora_alpha is None:
             lora_alpha = lora_rank
         if isinstance(target_modules, list) and len(target_modules) == 1:
             target_modules = target_modules[0]
-        lora_config = LoraConfig(r=lora_rank, lora_alpha=lora_alpha, target_modules=target_modules)
+        lora_config = LoraConfig(r=lora_rank, lora_alpha=lora_alpha, lora_dropout=lora_dropout, target_modules=target_modules)
         model = inject_adapter_in_model(lora_config, model)
         if upcast_dtype is not None:
             for param in model.parameters():
@@ -267,7 +267,7 @@ class DiffusionTrainingModule(torch.nn.Module):
         self,
         pipe,
         trainable_models=None,
-        lora_base_model=None, lora_target_modules="", lora_rank=32, lora_checkpoint=None,
+        lora_base_model=None, lora_target_modules="", lora_rank=32, lora_checkpoint=None, lora_alpha=None, lora_dropout=0.0,
         preset_lora_path=None, preset_lora_model=None,
         task="sft",
     ):
@@ -295,6 +295,8 @@ class DiffusionTrainingModule(torch.nn.Module):
                 model,
                 target_modules=self.parse_lora_target_modules(model, lora_target_modules),
                 lora_rank=lora_rank,
+                lora_alpha=lora_alpha,
+                lora_dropout=lora_dropout,
                 upcast_dtype=pipe.torch_dtype,
             )
             if lora_checkpoint is not None:
