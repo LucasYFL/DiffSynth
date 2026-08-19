@@ -3,6 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "${REPO_ROOT}"
+source "${REPO_ROOT}/examples/wanvideo/biolab_lora/biolab_profile.sh"
+biolab_activate_env
 
 SWEEP_OUTPUT_ROOT="${SWEEP_OUTPUT_ROOT:-${REPO_ROOT}/models/train/biolab_wan22_ti2v_5b_lora_sweep_1gpu}"
 DATASET_ROOT="${DATASET_ROOT:-${REPO_ROOT}/data/biolab_wan_lora_split_smoke}"
@@ -51,7 +53,7 @@ for spec in "${configs[@]}"; do
   ckpt_bytes=0
   if [[ -n "${ckpt_path}" ]]; then
     ckpt_bytes="$(stat -c '%s' "${ckpt_path}")"
-    PYTHONNOUSERSITE="${PYTHONNOUSERSITE:-1}" ./.conda/envs/diffsynth-biolab-wan/bin/python \
+    PYTHONNOUSERSITE="${PYTHONNOUSERSITE:-1}" "${BIOLAB_PYTHON}" \
       examples/wanvideo/biolab_lora/summarize_lora_checkpoint.py "${ckpt_path}" > "${output_path}/checkpoint_summary.txt"
   fi
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "${label}" "${rank}" "${alpha:-rank}" "${dropout}" "${targets}" "${peak_mem:-NA}" "${ckpt_bytes}" "${status}" >> "${summary_path}"

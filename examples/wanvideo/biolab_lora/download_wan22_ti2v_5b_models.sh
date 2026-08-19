@@ -2,11 +2,15 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-ENV_PREFIX="${ENV_PREFIX:-${REPO_ROOT}/.conda/envs/diffsynth-biolab-wan}"
+source "${REPO_ROOT}/examples/wanvideo/biolab_lora/biolab_profile.sh"
+
 MODEL_BASE="${DIFFSYNTH_MODEL_BASE_PATH:-${REPO_ROOT}/models}"
 WAN_MODEL_ID="${WAN_MODEL_ID:-Wan-AI/Wan2.2-TI2V-5B}"
 TOKENIZER_MODEL_ID="${TOKENIZER_MODEL_ID:-Wan-AI/Wan2.1-T2V-1.3B}"
 export PYTHONNOUSERSITE="${PYTHONNOUSERSITE:-1}"
+export HF_HOME="${HF_HOME:-${REPO_ROOT}/.cache/huggingface}"
+
+biolab_activate_env
 
 if [[ -x "${ENV_PREFIX}/bin/hf" || -x "${ENV_PREFIX}/bin/huggingface-cli" ]]; then
   export PATH="${ENV_PREFIX}/bin:${PATH}"
@@ -17,12 +21,13 @@ if command -v hf >/dev/null 2>&1; then
 elif command -v huggingface-cli >/dev/null 2>&1; then
   HF_DOWNLOAD=(huggingface-cli download)
 else
-  echo "Neither hf nor huggingface-cli was found. Activate the DiffSynth environment first." >&2
+  echo "Neither hf nor huggingface-cli was found. Run setup_env.sh first." >&2
   exit 1
 fi
 
 mkdir -p "${MODEL_BASE}"
 
+echo "BioLab profile: ${BIOLAB_SERVER_PROFILE}; env manager: ${BIOLAB_ENV_MANAGER}; model base: ${MODEL_BASE}"
 echo "Downloading ${WAN_MODEL_ID} to ${MODEL_BASE}/${WAN_MODEL_ID}"
 "${HF_DOWNLOAD[@]}" "${WAN_MODEL_ID}" \
   --include "diffusion_pytorch_model*.safetensors" \

@@ -3,13 +3,16 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "${REPO_ROOT}"
+source "${REPO_ROOT}/examples/wanvideo/biolab_lora/biolab_profile.sh"
+biolab_export_runpod_cuda_default
 
 DATASET_ROOT="${DATASET_ROOT:-${REPO_ROOT}/data/biolab_wan_lora_split_smoke}"
 OUTPUT_PATH="${OUTPUT_PATH:-${REPO_ROOT}/models/train/biolab_wan22_ti2v_5b_lora_smoke_1gpu_r32_480x832_mem}"
 MONITOR_INTERVAL="${MONITOR_INTERVAL:-1}"
+MONITOR_GPU="${MONITOR_GPU:-${CUDA_VISIBLE_DEVICES%%,*}}"
 
 (
-  CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" \
+  CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES}" \
   DATASET_ROOT="${DATASET_ROOT}" \
   OUTPUT_PATH="${OUTPUT_PATH}" \
   NUM_EPOCHS="${NUM_EPOCHS:-1}" \
@@ -32,10 +35,10 @@ train_pid=$!
 
 peak_mem=0
 while kill -0 "${train_pid}" 2>/dev/null; do
-  mem_used="$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk 'NR==1 {gsub(/ /, ""); print $1}')"
-  gpu_util="$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | awk 'NR==1 {gsub(/ /, ""); print $1}')"
+  mem_used="$(nvidia-smi --id="${MONITOR_GPU}" --query-gpu=memory.used --format=csv,noheader,nounits | awk 'NR==1 {gsub(/ /, ""); print $1}')"
+  gpu_util="$(nvidia-smi --id="${MONITOR_GPU}" --query-gpu=utilization.gpu --format=csv,noheader,nounits | awk 'NR==1 {gsub(/ /, ""); print $1}')"
   timestamp="$(date '+%H:%M:%S')"
-  echo "GPU_SAMPLE ${timestamp} memory_used_mib=${mem_used} utilization_pct=${gpu_util}"
+  echo "GPU_SAMPLE ${timestamp} gpu=${MONITOR_GPU} memory_used_mib=${mem_used} utilization_pct=${gpu_util}"
   if [[ "${mem_used}" =~ ^[0-9]+$ ]] && (( mem_used > peak_mem )); then
     peak_mem="${mem_used}"
   fi
