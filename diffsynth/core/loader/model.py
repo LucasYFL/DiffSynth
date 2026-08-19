@@ -8,6 +8,52 @@ from transformers.integrations import is_deepspeed_zero3_enabled
 from transformers.utils import ContextManagers
 
 
+def load_state_dict_into_zero3_model(model, state_dict):
+    """Load complete tensors into ZeRO-3 parameters one module at a time."""
+    import deepspeed
+
+    state_dict = state_dict.copy()
+    metadata = getattr(state_dict, "_metadata", None)
+    error_msgs = []
+
+    def load(module, prefix=""):
+        local_metadata = {} if metadata is None else metadata.get(prefix[:-1], {})
+        parameters_to_gather = []
+        for name, parameter in module.named_parameters(recurse=False):
+            if prefix + name in state_dict:
+                parameter._is_hf_initialized = True
+                parameters_to_gather.append(parameter)
+
+        if parameters_to_gather:
+            with deepspeed.zero.GatheredParameters(
+                parameters_to_gather, modifier_rank=0,
+            ):
+                if torch.distributed.get_rank() == 0:
+                    module._load_from_state_dict(
+                        state_dict,
+                        prefix,
+                        local_metadata,
+                        True,
+                        [],
+                        [],
+                        error_msgs,
+                    )
+
+        # ZeRO does not partition buffers, so every rank must receive them.
+        for name, buffer in module.named_buffers(recurse=False):
+            key = prefix + name
+            if key in state_dict and buffer is not None:
+                with torch.no_grad():
+                    buffer.copy_(state_dict[key])
+
+        for name, child in module._modules.items():
+            if child is not None:
+                load(child, prefix + name + ".")
+
+    load(model)
+    return error_msgs
+
+
 def load_model(model_class, path, config=None, torch_dtype=torch.bfloat16, device="cpu", state_dict_converter=None, use_disk_map=False, module_map=None, vram_config=None, vram_limit=None, state_dict=None):
     config = {} if config is None else config
     with ContextManagers(get_init_context(torch_dtype=torch_dtype, device=device)):
@@ -52,8 +98,11 @@ def load_model(model_class, path, config=None, torch_dtype=torch.bfloat16, devic
         # Because at this stage, model parameters are partitioned across multiple GPUs.
         # Loading them directly could lead to excessive GPU memory consumption.
         if is_deepspeed_zero3_enabled():
-            from transformers.integrations.deepspeed import _load_state_dict_into_zero3_model
-            _load_state_dict_into_zero3_model(model, state_dict)
+            error_msgs = load_state_dict_into_zero3_model(model, state_dict)
+            if error_msgs:
+                raise ValueError(
+                    "Cannot load model under ZeRO-3. " + "\n".join(error_msgs)
+                )
         else:
             model.load_state_dict(state_dict, assign=True)
         # Why do we call `to()`?

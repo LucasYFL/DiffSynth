@@ -1,8 +1,9 @@
 import torch, json, os, inspect
-from ..core import ModelConfig, load_state_dict
+from ..core import ModelConfig, load_state_dict, load_state_dict_into_zero3_model
 from ..utils.controlnet import ControlNetInput
 from .base_pipeline import PipelineUnit
 from peft import LoraConfig, inject_adapter_in_model
+from transformers.integrations import is_deepspeed_zero3_enabled
 
 
 class GeneralUnit_RemoveCache(PipelineUnit):
@@ -362,13 +363,46 @@ class DiffusionTrainingModule(torch.nn.Module):
             inputs_shared[name] = [ControlNetInput(**params)]
         return inputs_shared
     
-    def resume_from_checkpoint(self, path, remove_prefix_in_ckpt):
+    def resume_from_checkpoint(
+        self, path, remove_prefix_in_ckpt, strict_resume=False,
+    ):
         if path is None:
             return
         state_dict = load_state_dict(path)
         if remove_prefix_in_ckpt is not None:
             state_dict = {remove_prefix_in_ckpt + i: state_dict[i] for i in state_dict}
-        missing_keys, unexpected_keys = self.load_state_dict(state_dict, strict=False)
+        expected_keys = set(self.state_dict())
+        unexpected_keys = sorted(set(state_dict) - expected_keys)
         if len(unexpected_keys) != 0:
             raise ValueError(f"Cannot load checkpoint: {path}. {len(unexpected_keys)} keys are unexpected.")
+        if strict_resume:
+            expected_parameter_keys = set(dict(self.named_parameters()))
+            if remove_prefix_in_ckpt is not None:
+                expected_parameter_keys = {
+                    key for key in expected_parameter_keys
+                    if key.startswith(remove_prefix_in_ckpt)
+                }
+            if not expected_parameter_keys:
+                raise ValueError(
+                    f"Cannot load checkpoint: no parameters match the target prefix "
+                    f"{remove_prefix_in_ckpt!r}."
+                )
+            missing_keys = sorted(expected_parameter_keys - set(state_dict))
+            if missing_keys:
+                raise ValueError(
+                    f"Cannot load checkpoint: {path}. {len(missing_keys)} "
+                    "target-model keys are missing."
+                )
+        if is_deepspeed_zero3_enabled():
+            # ZeRO-3 parameters are partitioned as soon as the module is built.
+            # A normal ``load_state_dict`` cannot safely copy a complete
+            # weights-only checkpoint into those placeholders.
+            error_msgs = load_state_dict_into_zero3_model(self, state_dict)
+            if error_msgs:
+                raise ValueError(
+                    f"Cannot load ZeRO-3 checkpoint: {path}. "
+                    + "\n".join(error_msgs)
+                )
+        else:
+            self.load_state_dict(state_dict, strict=False)
         print(f"Loaded checkpoint from {path}. {len(state_dict)} keys are available.")

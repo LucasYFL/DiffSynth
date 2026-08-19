@@ -9,6 +9,13 @@ def add_dataset_base_config(parser: argparse.ArgumentParser):
     parser.add_argument("--data_file_keys", type=str, default="image,video", help="Data file keys in the metadata. Comma-separated.")
     return parser
 
+def add_validation_config(parser: argparse.ArgumentParser):
+    parser.add_argument("--validation_dataset_metadata_path", type=str, default=None, help="Optional metadata file for validation loss.")
+    parser.add_argument("--validation_steps", type=int, default=None, help="Run validation every N optimizer steps. If None or <=0, only validate at epoch end.")
+    parser.add_argument("--validation_num_batches", type=int, default=0, help="Maximum validation batches per evaluation. 0 means all validation batches.")
+    parser.add_argument("--disable_inline_validation", default=False, action="store_true", help="Do not construct or run validation during training.")
+    return parser
+
 def add_image_size_config(parser: argparse.ArgumentParser):
     parser.add_argument("--height", type=int, default=None, help="Height of images. Leave `height` and `width` empty to enable dynamic resolution.")
     parser.add_argument("--width", type=int, default=None, help="Width of images. Leave `height` and `width` empty to enable dynamic resolution.")
@@ -29,22 +36,35 @@ def add_model_config(parser: argparse.ArgumentParser):
     parser.add_argument("--fp8_models", default=None, type=str, help="Models with FP8 precision, comma-separated.")
     parser.add_argument("--offload_models", default=None, type=str, help="Models with offload, comma-separated. Only used in splited training.")
     parser.add_argument("--resume_from_checkpoint", default=None, type=str, help="Resume training from checkpoint file. Only single model training is supported.")
+    parser.add_argument("--strict_resume_from_checkpoint", default=False, action="store_true", help="Require a weights-only checkpoint to contain every parameter of the selected model prefix.")
     return parser
 
 def add_training_config(parser: argparse.ArgumentParser):
     parser.add_argument("--learning_rate", type=float, default=1e-4, help="Learning rate.")
+    parser.add_argument("--batch_size", type=int, default=1, help="Per-process training batch size. Values above 1 require cached training data.")
     parser.add_argument("--num_epochs", type=int, default=1, help="Number of epochs.")
+    parser.add_argument("--seed", type=int, default=0, help="Base seed used before model construction and for fresh-run training RNG.")
+    parser.add_argument("--data_seed", type=int, default=None, help="Independent data-order seed. Defaults to --seed.")
+    parser.add_argument("--frame_bucketed_sampling", default=False, action="store_true", help="Group batch-size-1 online videos by authoritative metadata num_frames before distributed sharding.")
+    parser.add_argument("--fail_on_nonfinite_loss", default=False, action="store_true", help="Synchronize a finite-loss check across ranks before backward and fail with the offending rank IDs. Disabled by default.")
+    parser.add_argument("--true_constant_lr", default=False, action="store_true", help="Use the configured learning rate from the first update with no implicit ConstantLR factor or warmup. Disabled by default for backward compatibility.")
+    parser.add_argument("--max_train_steps", type=int, default=None, help="Stop cleanly after this many synchronized optimizer steps. Intended for bounded qualification runs.")
     parser.add_argument("--trainable_models", type=str, default=None, help="Models to train, e.g., dit, vae, text_encoder.")
     parser.add_argument("--find_unused_parameters", default=False, action="store_true", help="Whether to find unused parameters in DDP.")
     parser.add_argument("--weight_decay", type=float, default=0.01, help="Weight decay.")
     parser.add_argument("--task", type=str, default="sft", required=False, help="Task type.")
     parser.add_argument("--customized_optimizer", type=str, default=None, help="Customized optimizer, e.g., `bitsandbytes.optim.Adam8bit` and `torch.optim.Adam`. The default optimizer is `torch.optim.AdamW`.")
+    parser.add_argument("--save_training_state", default=False, action="store_true", help="Save complete training state at each epoch boundary.")
+    parser.add_argument("--optimizer_param_group_max_numel", type=int, default=None, help="Maximum total parameters per deterministic optimizer group. Use this to keep each ZeRO flattened partition below backend indexing limits.")
+    parser.add_argument("--save_training_state_steps", type=int, default=None, help="Save complete training state every N synchronized optimizer steps.")
+    parser.add_argument("--resume_training_state", type=str, default=None, help="Resume from a complete training-state directory. V2 supports exact workers-0 mid-epoch resume; v1 remains epoch-boundary only.")
     return parser
 
 def add_output_config(parser: argparse.ArgumentParser):
     parser.add_argument("--output_path", type=str, default="./models", help="Output save path.")
     parser.add_argument("--remove_prefix_in_ckpt", type=str, default="pipe.dit.", help="Remove prefix in ckpt.")
     parser.add_argument("--save_steps", type=int, default=None, help="Number of checkpoint saving invervals. If None, checkpoints will be saved every epoch.")
+    parser.add_argument("--disable_model_save", default=False, action="store_true", help="Disable weight checkpoint writes while retaining metric and run-contract logs. Intended for bounded throughput probes.")
     return parser
 
 def add_lora_config(parser: argparse.ArgumentParser):
@@ -76,6 +96,7 @@ def add_offload_training_config(parser: argparse.ArgumentParser):
     return parser
 
 def add_logger_config(parser: argparse.ArgumentParser):
+    parser.add_argument("--enable_csv_log", default=False, action="store_true", help="Enable dependency-free CSV metric logging.")
     parser.add_argument("--enable_tensorboard_log", default=False, action="store_true", help="Enable tensorboard for logging.")
     parser.add_argument("--enable_swanlab_log", default=False, action="store_true", help="Enable swanlab for logging.")
     parser.add_argument("--swanlab_project", type=str, default="DiffSynth-Studio", help="SwanLab project name.")
@@ -106,6 +127,7 @@ def add_dmd2_config(parser: argparse.ArgumentParser):
 
 def add_general_config(parser: argparse.ArgumentParser):
     parser = add_dataset_base_config(parser)
+    parser = add_validation_config(parser)
     parser = add_model_config(parser)
     parser = add_training_config(parser)
     parser = add_output_config(parser)

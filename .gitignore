@@ -17,11 +17,15 @@ log*.txt
 AGENTS.md
 .cache/
 .conda/
-
+logs/
+outputs/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
+
+.venv*/
+.ruff_cache/
 
 # C extensions
 *.so

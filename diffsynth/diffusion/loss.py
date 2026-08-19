@@ -1,5 +1,5 @@
 from .base_pipeline import BasePipeline
-import torch
+import os, torch
 
 
 def FlowMatchSFTLoss(pipe: BasePipeline, **inputs):
@@ -28,8 +28,38 @@ def FlowMatchSFTLoss(pipe: BasePipeline, **inputs):
         noise_pred = noise_pred[:, :, 1:]
         training_target = training_target[:, :, 1:]
     
+    training_weight = pipe.scheduler.training_weight(timestep)
     loss = torch.nn.functional.mse_loss(noise_pred.float(), training_target.float())
-    loss = loss * pipe.scheduler.training_weight(timestep)
+    loss = loss * training_weight
+    if (
+        os.environ.get("DIFFSYNTH_DEBUG_NONFINITE_TENSORS") == "1"
+        and not bool(torch.isfinite(loss.detach()).all().item())
+    ):
+        rank = torch.distributed.get_rank() if torch.distributed.is_initialized() else 0
+        debug_tensors = {
+            "input_latents": inputs["input_latents"],
+            "noise": noise,
+            "latents": inputs["latents"],
+            "training_target": training_target,
+            "noise_pred": noise_pred,
+            "training_weight": training_weight,
+        }
+        tensor_status = {
+            name: {"shape": list(value.shape), "finite": bool(torch.isfinite(value).all().item())}
+            for name, value in debug_tensors.items()
+        }
+        nonfinite_parameter = next(
+            (name for name, parameter in pipe.dit.named_parameters()
+             if not bool(torch.isfinite(parameter.detach()).all().item())),
+            None,
+        )
+        print(
+            "Non-finite FlowMatchSFTLoss diagnostic "
+            f"rank={rank} timestep_id={int(timestep_id.item())} "
+            f"timestep={float(timestep.float().item())} tensors={tensor_status} "
+            f"first_nonfinite_dit_parameter={nonfinite_parameter}",
+            flush=True,
+        )
     return loss
 
 
