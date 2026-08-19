@@ -14,6 +14,7 @@ accelerate launch --config_file examples/wanvideo/model_training/full/accelerate
   --output_path "./models/train/Wan2.2-I2V-A14B_high_noise_full" \
   --trainable_models "dit" \
   --extra_inputs "input_image" \
+  --use_gradient_checkpointing \
   --use_gradient_checkpointing_offload \
   --max_timestep_boundary 0.358 \
   --min_timestep_boundary 0
@@ -33,6 +34,7 @@ accelerate launch --config_file examples/wanvideo/model_training/full/accelerate
   --output_path "./models/train/Wan2.2-I2V-A14B_low_noise_full" \
   --trainable_models "dit" \
   --extra_inputs "input_image" \
+  --use_gradient_checkpointing \
   --use_gradient_checkpointing_offload \
   --max_timestep_boundary 1 \
   --min_timestep_boundary 0.358
